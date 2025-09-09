@@ -1,0 +1,5 @@
+model: all-MiniLM-L6-v2
+batch_size: 32
+random_seed: 42
+top_k: 5
+threshold: 0.7

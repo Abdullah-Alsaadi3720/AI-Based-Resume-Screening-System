@@ -1,0 +1,3 @@
+{"id": "r1", "name": "Alice", "text": "Experienced data engineer with python, spark, sql. Built ETL pipelines.", "gender_proxy": "F", "role": "Data Engineer"}
+{"id": "r2", "name": "Bob", "text": "Backend developer skilled in java, spring, microservices, sql.", "gender_proxy": "M", "role": "Backend Developer"}
+{"id": "r3", "name": "Carol", "text": "ML engineer experienced with pytorch, python, tensorflow. Data pipelines.", "gender_proxy": "F", "role": "ML Engineer"}
