@@ -27,12 +27,68 @@ def load_jsonl(path: str) -> List[Dict]:
     return out
 
 
+def _pick_column(columns: List[str], candidates: List[str]) -> str:
+    cols_lower = {c.lower(): c for c in columns}
+    for cand in candidates:
+        if cand.lower() in cols_lower:
+            return cols_lower[cand.lower()]
+    return ""
+
+
+def load_csv_records(path: str, kind: str = "resume") -> List[Dict]:
+    """Load CSV and map common column names to our expected record keys.
+
+    kind: 'resume' or 'job'
+    """
+    df = pd.read_csv(path, dtype=str, encoding="utf-8", keep_default_na=False)
+    cols = list(df.columns)
+    records = []
+    if kind == "resume":
+        id_col = _pick_column(cols, ["id", "ID", "Id"])
+        text_col = _pick_column(cols, ["resume_str", "resume_text", "text", "resume", "resumehtml", "resume_html"])
+        name_col = _pick_column(cols, ["name", "full_name", "candidate_name"])
+        role_col = _pick_column(cols, ["role", "category", "job_category", "category_name"])
+        gender_col = _pick_column(cols, ["gender_proxy", "gender", "sex"])
+        for _, r in df.iterrows():
+            rec = {
+                "id": (r[id_col] if id_col else "") if id_col in r.index else "",
+                "name": (r[name_col] if name_col else "") if name_col in r.index else "",
+                "text": (r[text_col] if text_col else "") if text_col in r.index else "",
+            }
+            if role_col and role_col in r.index:
+                rec["role"] = r[role_col]
+            if gender_col and gender_col in r.index:
+                rec["gender_proxy"] = r[gender_col]
+            records.append(rec)
+    else:
+        # job
+        id_col = _pick_column(cols, ["id", "ID", "job_id"])
+        title_col = _pick_column(cols, ["title", "job_title", "role"])
+        text_col = _pick_column(cols, ["text", "description", "job_description", "jd", "job_text"])
+        for _, r in df.iterrows():
+            rec = {
+                "id": (r[id_col] if id_col else "") if id_col in r.index else "",
+                "title": (r[title_col] if title_col else "") if title_col in r.index else "",
+                "text": (r[text_col] if text_col else "") if text_col in r.index else "",
+            }
+            records.append(rec)
+    return records
+
+
 def main(args: argparse.Namespace) -> None:
     random.seed(args.random_seed)
     np.random.seed(args.random_seed)
 
-    resumes = load_jsonl(args.resumes)
-    jobs = load_jsonl(args.jobs)
+    # load resumes and jobs from JSONL or CSV
+    if args.resumes.lower().endswith(".csv"):
+        resumes = load_csv_records(args.resumes, kind="resume")
+    else:
+        resumes = load_jsonl(args.resumes)
+
+    if args.jobs.lower().endswith(".csv"):
+        jobs = load_csv_records(args.jobs, kind="job")
+    else:
+        jobs = load_jsonl(args.jobs)
 
     resumes = [parse_resume_record(r) for r in resumes]
     jobs = [{"id": j.get("id"), "title": j.get("title"), "text": clean_text(j.get("text", ""))} for j in jobs]
@@ -54,7 +110,21 @@ def main(args: argparse.Namespace) -> None:
         true_ids = [r["id"] for r in resumes if r.get("role") and r.get("role").lower() in job.get("title", "").lower()]
         p_at_k = precision_at_k(true_ids, ids, args.top_k)
         ndcg = ndcg_at_k(true_ids, ids, args.top_k)
-        reports.append({"job_id": job["id"], "precision_at_k": p_at_k, "ndcg_at_k": ndcg})
+
+        # build top_k details for this job (id, name, score, role, short text snippet)
+        top_k_list = []
+        for idx, sc in ranked:
+            r = resumes[idx]
+            snippet = (r.get("text") or "")[:240]
+            top_k_list.append({
+                "resume_id": r.get("id"),
+                "name": r.get("name"),
+                "score": float(sc),
+                "role": r.get("role"),
+                "snippet": snippet,
+            })
+
+        reports.append({"job_id": job["id"], "precision_at_k": p_at_k, "ndcg_at_k": ndcg, "top_k": top_k_list})
 
         # convert to binary selection using threshold on score or top_k
         for (idx, sc) in ranked:
@@ -75,6 +145,31 @@ def main(args: argparse.Namespace) -> None:
     os.makedirs("artifacts", exist_ok=True)
     with open(os.path.join("artifacts", "metrics.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
+
+    # write a human-readable ranking report
+    lines = []
+    lines.append("AI Resume Screening - Run Report")
+    lines.append("=")
+    lines.append(f"avg_precision_at_k: {out.get('avg_precision_at_k')}")
+    lines.append("Fairness metrics:")
+    for k, v in out.get("fairness", {}).items():
+        lines.append(f"  {k}: {v}")
+    lines.append("")
+    lines.append("Per-job top-k rankings:")
+    for job in out.get("per_job", []):
+        lines.append("-")
+        lines.append(f"Job: {job.get('job_id')}")
+        lines.append(f"  precision_at_k: {job.get('precision_at_k')}")
+        lines.append(f"  ndcg_at_k: {job.get('ndcg_at_k')}")
+        lines.append("  top_k:")
+        for i, tk in enumerate(job.get("top_k", []), start=1):
+            lines.append(f"    {i}. {tk.get('resume_id')} | {tk.get('name')} | role={tk.get('role')} | score={tk.get('score'):.4f}")
+            snippet = tk.get('snippet')
+            if snippet:
+                lines.append(f"       snippet: {snippet}")
+    report_path = os.path.join("artifacts", "ranking.txt")
+    with open(report_path, "w", encoding="utf-8") as rf:
+        rf.write("\n".join(lines))
 
     print(json.dumps(out, indent=2))
 
