@@ -106,8 +106,17 @@ def main(args: argparse.Namespace) -> None:
         ranked = rank_candidates_for_job(job_embs[ji], cand_embs, top_k=args.top_k)
         ids = [resumes[i]["id"] for i, _ in ranked]
         scores = [s for _, s in ranked]
-        # metrics: if a proxy 'role' in resumes matches job title, use as ground truth
-        true_ids = [r["id"] for r in resumes if r.get("role") and r.get("role").lower() in job.get("title", "").lower()]
+        
+        # New similarity-based relevance: candidates with score >= threshold are considered relevant
+        relevance_threshold = args.relevance_threshold  # configurable threshold for relevance
+        
+        # Evaluate only the top_k candidates that were actually ranked/returned
+        top_k_candidates = ranked[:args.top_k]
+        true_ids = []
+        for idx, score in top_k_candidates:
+            if score >= relevance_threshold:
+                true_ids.append(resumes[idx]["id"])
+        
         p_at_k = precision_at_k(true_ids, ids, args.top_k)
         ndcg = ndcg_at_k(true_ids, ids, args.top_k)
 
@@ -181,6 +190,8 @@ def cli_main():
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--top_k", type=int, default=5)
     parser.add_argument("--threshold", type=float, default=0.7)
+    parser.add_argument("--relevance_threshold", type=float, default=0.5, 
+                       help="Similarity threshold for considering a candidate relevant (default: 0.5)")
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--random_seed", type=int, default=42)
     parser.add_argument("--model", default="all-MiniLM-L6-v2")

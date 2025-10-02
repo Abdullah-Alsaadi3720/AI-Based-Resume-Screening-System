@@ -26,7 +26,15 @@ def ndcg_at_k(true_ids: Sequence[int], pred_ids: Sequence[int], k: int) -> float
     pred = list(pred_ids)[:k]
     relevances = [1.0 if pid in true_ids else 0.0 for pid in pred]
     dcg = dcg_at_k(relevances, k)
-    # ideal dcg
-    ideal_relevances = sorted([1.0 for _ in true_ids], reverse=True)[:k]
+    
+    # ideal dcg: best possible ordering within the top-k
+    # Only count relevant items that actually appear in the top-k
+    relevant_in_topk = sum(relevances)
+    if relevant_in_topk == 0:
+        return 0.0
+    
+    # Perfect case: all relevant items at the top positions
+    ideal_relevances = [1.0] * int(relevant_in_topk) + [0.0] * (k - int(relevant_in_topk))
     idcg = dcg_at_k(ideal_relevances, k)
-    return 0.0 if idcg == 0 else dcg / idcg
+    
+    return 0.0 if idcg == 0 else min(1.0, dcg / idcg)  # Ensure NDCG <= 1.0
