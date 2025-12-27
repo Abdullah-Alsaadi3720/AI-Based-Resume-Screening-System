@@ -10,6 +10,8 @@ torch>=1.13
 spacy>=3.5
 transformers>=4.30
 matplotlib>=3.6
+PyMuPDF>=1.23.0
+Pillow>=9.0
 
 # dev
 pytest>=7.2

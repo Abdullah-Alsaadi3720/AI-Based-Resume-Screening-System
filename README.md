@@ -62,6 +62,10 @@ python -m src.cli.run_pipeline --resumes data/samples/resumes.jsonl --jobs data/
 - `--relevance_threshold`: Similarity score threshold for considering candidates relevant in evaluation metrics (default: 0.5)
 - `--threshold`: Score threshold for candidate selection/hiring decisions (default: 0.7)  
 - `--top_k`: Number of top candidates to return per job (default: 5)
+- `--model`: Sentence-Transformers model to use (default: all-MiniLM-L6-v2)
+- `--mode`: Ranking mode - baseline or adversarial (with debiasing) (default: baseline)
+- `--log_level`: Logging level (DEBUG, INFO, WARNING, ERROR) (default: INFO)
+- `--log_file`: Optional file path for logging output
 
 **Setup Example (PowerShell):**
 ```powershell
@@ -77,7 +81,34 @@ python -m src.cli.run_pipeline --resumes data/samples/resumes.jsonl --jobs data/
 
 # Run with CSV inputs (column names: id,name,text,gender_proxy)
 python -m src.cli.run_pipeline --resumes data/samples/Resume.csv --jobs data/samples/jobs.jsonl --top_k 5
+
+# Run with adversarial debiasing and debug logging
+python -m src.cli.run_pipeline --resumes data/samples/resumes.jsonl --jobs data/samples/jobs.jsonl --mode adversarial --log_level DEBUG
 ```
+
+## Implementation Details
+
+### Embedding Model
+Uses **Sentence-Transformers (all-MiniLM-L6-v2)** for generating semantic embeddings:
+- Lightweight and computationally efficient (no GPU required)
+- Pre-trained on large text corpora for semantic similarity
+- Optimized for sentence-level embeddings
+- Produces 384-dimensional normalized vectors
+
+### Embedding Caching
+Automatically caches computed embeddings to disk (`.embedding_cache/`) to avoid recomputation across runs, significantly speeding up iterative experiments.
+
+### Comprehensive Evaluation Metrics
+Extended evaluation metrics for comprehensive assessment:
+- **Precision@K**: Proportion of top-K results that are relevant
+- **Recall@K**: Proportion of relevant items found in top-K
+- **MAP**: Mean Average Precision across queries
+- **MRR**: Mean Reciprocal Rank (position of first relevant item)
+- **NDCG@K**: Normalized Discounted Cumulative Gain
+- **Ranking Diversity**: Score variance indicating diversity of results
+
+### Structured Logging
+All components support configurable logging with file and console output. Control verbosity with `--log_level` and optionally write to file with `--log_file`.
 
 ## Sample Data
 
@@ -88,30 +119,37 @@ Demo data is available in `data/samples/`:
 
 ## Technical Notes
 
-- The first run will download a sentence-transformers model (requires internet) and may take a minute.
+- The first run will download the Sentence-Transformers model (requires internet) and may take a minute.
 - If you prefer a CPU-only PyTorch install, install a CPU-only torch wheel before `pip install -r requirements.txt`.
-- This scaffold provides a baseline mode (no debiasing) and an adversarial placeholder.
-- Fairness metrics use `gender_proxy` if present in resumes for demo only.
-- SHAP explanations are illustrative and lightweight.
+- Embeddings are automatically cached to speed up subsequent runs.
+- Fairness metrics use `gender_proxy` if present in resumes for demo purposes.
+- SHAP explanations show token-level importance through perturbation analysis.
 
 ## Architecture
 
 ```
 src/
 ├── cli/          # Command line interface
-├── data/         # Data preprocessing
-├── embedding/    # Text encoding with sentence-transformers
-├── matching/     # Candidate ranking algorithms
-├── eval/         # Evaluation metrics (Precision@K, NDCG@K, fairness)
+├── data/         # Data preprocessing and loading
+├── embedding/    # Text encoding with Sentence-Transformers
+│   └── cache.py  # Embedding caching system
+├── matching/     # Ranking algorithms
+│   └── rank.py   # Cosine similarity ranking
+├── eval/         # Evaluation metrics
+│   ├── ranking.py  # Precision, Recall, MAP, MRR, NDCG, Diversity
+│   └── fairness.py # Fairness metrics
 ├── explain/      # SHAP-based explanations
-├── fairness/     # Adversarial debiasing (placeholder)
-└── gui/          # Tkinter dashboard interface
+├── fairness/     # Debiasing algorithms
+├── gui/          # Tkinter dashboard interface
+└── utils/        # Logging and utility functions
 ```
 
 ## Key Components
 
-- **Embedding Model**: all-MiniLM-L6-v2 (sentence-transformers)
-- **Similarity**: Cosine similarity between job and resume embeddings
-- **Evaluation**: Precision@K, NDCG@K with configurable relevance thresholds
-- **Fairness**: Demographic parity and equalized odds metrics
-- **Explainability**: SHAP-based feature importance (placeholder for token-level explanations)
+- **Embedding Model**: Sentence-Transformers (all-MiniLM-L6-v2)
+- **Similarity Matching**: Cosine similarity between job and resume embeddings
+- **Evaluation Metrics**: Precision@K, Recall@K, MAP, MRR, NDCG@K, Diversity, and Fairness metrics
+- **Caching**: Automatic embedding caching with pickle format
+- **Logging**: Structured logging with configurable levels and file output
+- **Explainability**: Token-level SHAP explanations via perturbation analysis
+

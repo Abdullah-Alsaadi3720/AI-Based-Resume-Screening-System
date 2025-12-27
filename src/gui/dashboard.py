@@ -172,7 +172,7 @@ class IntegratedDashboard:
         self.create_run_pipeline_tab()
         self.create_results_tab()
         self.create_job_details_tab()
-        self.create_fairness_tab()
+        self.create_explanations_tab()
         self.create_charts_tab()
         self.create_history_tab()
         
@@ -196,7 +196,8 @@ class IntegratedDashboard:
         ttk.Label(files_frame, text="Resume File:").grid(row=0, column=0, sticky="w", pady=2)
         self.resume_path_var = tk.StringVar(value="data/samples/UpdatedResumeDataSet.csv")
         ttk.Entry(files_frame, textvariable=self.resume_path_var, width=60).grid(row=0, column=1, padx=(5, 5), pady=2)
-        ttk.Button(files_frame, text="Browse...", command=self.browse_resume_file).grid(row=0, column=2, pady=2)
+        ttk.Button(files_frame, text="Browse File...", command=self.browse_resume_file).grid(row=0, column=2, pady=2)
+        ttk.Button(files_frame, text="Browse Folder...", command=self.browse_resume_folder).grid(row=0, column=3, padx=(5,0), pady=2)
         
         # Job file selection
         ttk.Label(files_frame, text="Job File:").grid(row=1, column=0, sticky="w", pady=2)
@@ -394,41 +395,38 @@ class IntegratedDashboard:
         self.candidates_tree.pack(side="left", fill="both", expand=True)
         candidates_scroll.pack(side="right", fill="y")
     
-    def create_fairness_tab(self):
-        """Create the fairness metrics tab"""
-        fairness_frame = ttk.Frame(self.notebook, padding="10")
-        self.notebook.add(fairness_frame, text="Fairness")
+    def create_explanations_tab(self):
+        """Create the token-level explanations tab"""
+        explanations_frame = ttk.Frame(self.notebook, padding="10")
+        self.notebook.add(explanations_frame, text="Explanations")
         
-        # Fairness summary
-        summary_frame = ttk.LabelFrame(fairness_frame, text="Fairness Assessment", padding="10")
-        summary_frame.pack(fill="x", pady=(0, 10))
+        # Title
+        ttk.Label(explanations_frame, text="Token-Level Explanations", 
+                 font=('Arial', 12, 'bold')).pack(pady=(0, 10))
         
-        self.fairness_text = tk.Text(summary_frame, height=8, wrap=tk.WORD)
-        fairness_scroll = ttk.Scrollbar(summary_frame, orient="vertical", command=self.fairness_text.yview)
-        self.fairness_text.configure(yscrollcommand=fairness_scroll.set)
+        # Info label
+        info_label = ttk.Label(explanations_frame, 
+                              text="Shows which words in resumes contribute most to similarity scores",
+                              foreground="gray")
+        info_label.pack(pady=(0, 10))
         
-        self.fairness_text.pack(side="left", fill="both", expand=True)
-        fairness_scroll.pack(side="right", fill="y")
+        # Create main container with scrolling
+        explanations_container = ttk.Frame(explanations_frame)
+        explanations_container.pack(fill="both", expand=True)
         
-        # Metrics table
-        metrics_frame = ttk.LabelFrame(fairness_frame, text="Bias Metrics", padding="10")
-        metrics_frame.pack(fill="both", expand=True)
+        # Scrolled text widget for explanations
+        self.explanations_text = tk.Text(explanations_container, 
+                                        wrap=tk.WORD, 
+                                        font=('Courier', 10),
+                                        state=tk.DISABLED)
         
-        fairness_columns = ("Metric", "Value", "Interpretation")
-        self.fairness_tree = ttk.Treeview(metrics_frame, columns=fairness_columns, show="headings")
+        explanations_scroll = ttk.Scrollbar(explanations_container, orient="vertical", 
+                                          command=self.explanations_text.yview)
+        self.explanations_text.configure(yscrollcommand=explanations_scroll.set)
         
-        for col in fairness_columns:
-            self.fairness_tree.heading(col, text=col)
-            if col == "Interpretation":
-                self.fairness_tree.column(col, width=300)
-            else:
-                self.fairness_tree.column(col, width=150)
-        
-        fairness_tree_scroll = ttk.Scrollbar(metrics_frame, orient="vertical", command=self.fairness_tree.yview)
-        self.fairness_tree.configure(yscrollcommand=fairness_tree_scroll.set)
-        
-        self.fairness_tree.pack(side="left", fill="both", expand=True)
-        fairness_tree_scroll.pack(side="right", fill="y")
+        self.explanations_text.pack(side="left", fill="both", expand=True)
+        explanations_scroll.pack(side="right", fill="y")
+    
     
     def create_charts_tab(self):
         """Create the charts and visualizations tab"""
@@ -441,7 +439,7 @@ class IntegratedDashboard:
         
         ttk.Label(control_frame, text="Chart Type:").pack(side="left", padx=(0, 5))
         self.chart_var = tk.StringVar(value="Score Distribution")
-        chart_options = ["Score Distribution", "Precision by Job", "Fairness Metrics", "Score Comparison"]
+        chart_options = ["Score Distribution", "Precision by Job", "Score Comparison"]
         self.chart_combo = ttk.Combobox(control_frame, textvariable=self.chart_var, 
                                        values=chart_options, state="readonly")
         self.chart_combo.pack(side="left", padx=(0, 10))
@@ -499,6 +497,12 @@ class IntegratedDashboard:
         )
         if filename:
             self.resume_path_var.set(filename)
+
+    def browse_resume_folder(self):
+        """Browse for a folder containing PDF resumes"""
+        folder = filedialog.askdirectory(title="Select Folder with PDF resumes")
+        if folder:
+            self.resume_path_var.set(folder)
     
     def browse_job_file(self):
         """Browse for job file"""
@@ -642,7 +646,7 @@ class IntegratedDashboard:
         self.update_summary()
         self.update_results_table()
         self.update_job_combo()
-        self.update_fairness_display()
+        self.update_explanations_display()
         self.update_chart()
     
     def update_summary(self):
@@ -720,6 +724,67 @@ class IntegratedDashboard:
             self.job_combo.set(job_options[0])
             self.on_job_selected()
     
+    def update_explanations_display(self):
+        """Update the explanations tab with token-level explanations"""
+        # Clear existing content
+        self.explanations_text.config(state=tk.NORMAL)
+        self.explanations_text.delete(1.0, tk.END)
+        
+        if not self.metrics_data:
+            self.explanations_text.insert(tk.END, "No results available. Run the pipeline first.")
+            self.explanations_text.config(state=tk.DISABLED)
+            return
+        
+        explanations_content = []
+        explanations_content.append("Token-Level Explanations")
+        explanations_content.append("=" * 50)
+        explanations_content.append("")
+        
+        for job_data in self.metrics_data.get('per_job', []):
+            job_id = job_data.get('job_id', 'Unknown')
+            explanations = job_data.get('explanations', [])
+            
+            explanations_content.append(f"Job: {job_id}")
+            explanations_content.append("-" * 30)
+            
+            if not explanations:
+                explanations_content.append("  No explanations available")
+                explanations_content.append("")
+                continue
+            
+            for i, exp in enumerate(explanations[:3], 1):  # Show top 3 candidates
+                name = exp.get('name', 'Unknown')
+                score = exp.get('score', 0)
+                token_explanations = exp.get('token_explanations', [])
+                
+                explanations_content.append(f"  {i}. {name} (Score: {score:.3f})")
+                
+                if token_explanations:
+                    explanations_content.append("     Key contributing words:")
+                    for te in token_explanations[:6]:  # Show top 6 words
+                        token = te.get('token', '')
+                        importance = te.get('importance', 0)
+                        if importance > 0:  # Only show positive contributions
+                            explanations_content.append(f"       '{token}' → +{importance:.3f}")
+                else:
+                    explanations_content.append("     No word-level explanations available")
+                
+                explanations_content.append("")
+            
+            explanations_content.append("")
+        
+        # Add interpretation guide
+        explanations_content.append("Interpretation Guide:")
+        explanations_content.append("-" * 20)
+        explanations_content.append("• Higher values indicate words that contribute more to similarity")
+        explanations_content.append("• Words with +0.050+ are strong contributors")
+        explanations_content.append("• Words with +0.020+ are moderate contributors")
+        explanations_content.append("• This helps understand why candidates scored high/low")
+        
+        # Display all content
+        self.explanations_text.insert(tk.END, "\n".join(explanations_content))
+        self.explanations_text.config(state=tk.DISABLED)
+    
     def on_job_selected(self, event=None):
         """Handle job selection"""
         selected = self.job_var.get()
@@ -766,75 +831,6 @@ class IntegratedDashboard:
             )
             self.candidates_tree.insert("", tk.END, values=values)
     
-    def update_fairness_display(self):
-        """Update fairness metrics display"""
-        if not self.metrics_data:
-            return
-        
-        # Update text summary
-        self.fairness_text.delete(1.0, tk.END)
-        
-        fairness = self.metrics_data.get('fairness', {})
-        if fairness:
-            summary = "BIAS ASSESSMENT REPORT\n\n"
-            
-            dp_diff = fairness.get('demographic_parity_difference', 'N/A')
-            dp_ratio = fairness.get('demographic_parity_ratio', 'N/A')
-            eo_ratio = fairness.get('equalized_odds_ratio', 'N/A')
-            
-            summary += f"Demographic Parity Difference: {dp_diff}\n"
-            if isinstance(dp_diff, (int, float)) and not str(dp_diff).lower() == 'nan':
-                if abs(dp_diff) < 0.1:
-                    summary += "  [GOOD] Low bias - difference is within acceptable range\n"
-                elif abs(dp_diff) < 0.2:
-                    summary += "  [WARNING] Moderate bias detected\n"
-                else:
-                    summary += "  [ALERT] High bias - significant difference in selection rates\n"
-            summary += "\n"
-            
-            summary += f"Demographic Parity Ratio: {dp_ratio}\n"
-            if isinstance(dp_ratio, (int, float)) and not str(dp_ratio).lower() == 'nan':
-                if 0.8 <= dp_ratio <= 1.2:
-                    summary += "  [GOOD] Fair selection ratio between groups\n"
-                else:
-                    summary += "  [WARNING] Unequal selection ratios detected\n"
-            summary += "\n"
-            
-            summary += f"Equalized Odds Ratio: {eo_ratio}\n"
-            if isinstance(eo_ratio, (int, float)) and not str(eo_ratio).lower() == 'nan':
-                if 0.8 <= eo_ratio <= 1.2:
-                    summary += "  [GOOD] Equal opportunity maintained\n"
-                else:
-                    summary += "  [WARNING] Unequal opportunity detected\n"
-            else:
-                summary += "  [INFO] Insufficient data for meaningful calculation\n"
-            
-            summary += "\nINTERPRETATION GUIDE:\n"
-            summary += "• Demographic Parity Difference closer to 0 = fairer\n"
-            summary += "• Demographic Parity Ratio closer to 1 = more equal\n"
-            summary += "• Equalized Odds Ratio closer to 1 = equal opportunity\n"
-            summary += "• Values may be NaN if insufficient positive cases exist\n"
-        else:
-            summary = "No fairness metrics available\n\nRun the pipeline with gender_proxy data to see bias analysis."
-        
-        self.fairness_text.insert(tk.END, summary)
-        
-        # Update metrics table
-        for item in self.fairness_tree.get_children():
-            self.fairness_tree.delete(item)
-        
-        if fairness:
-            metrics = [
-                ("Demographic Parity Difference", fairness.get('demographic_parity_difference', 'N/A'), 
-                 "Difference in selection rates between groups (closer to 0 is better)"),
-                ("Demographic Parity Ratio", fairness.get('demographic_parity_ratio', 'N/A'),
-                 "Ratio of selection rates between groups (closer to 1 is better)"),
-                ("Equalized Odds Ratio", fairness.get('equalized_odds_ratio', 'N/A'),
-                 "Ratio of true positive rates between groups (closer to 1 is better)")
-            ]
-            
-            for metric, value, interpretation in metrics:
-                self.fairness_tree.insert("", tk.END, values=(metric, value, interpretation))
     
     # Chart methods
     def update_chart(self, event=None):
@@ -850,8 +846,6 @@ class IntegratedDashboard:
                 self.create_score_distribution_chart()
             elif chart_type == "Precision by Job":
                 self.create_precision_chart()
-            elif chart_type == "Fairness Metrics":
-                self.create_fairness_chart()
             elif chart_type == "Score Comparison":
                 self.create_score_comparison_chart()
         except Exception as e:
@@ -916,61 +910,6 @@ class IntegratedDashboard:
         else:
             ax.text(0.5, 0.5, 'No precision data available', transform=ax.transAxes, 
                    ha='center', va='center', fontsize=12)
-    
-    def create_fairness_chart(self):
-        """Create fairness metrics bar chart"""
-        ax = self.fig.add_subplot(111)
-        
-        fairness = self.metrics_data.get('fairness', {})
-        
-        if fairness:
-            metrics = []
-            values = []
-            colors = []
-            
-            dp_diff = fairness.get('demographic_parity_difference')
-            dp_ratio = fairness.get('demographic_parity_ratio')
-            eo_ratio = fairness.get('equalized_odds_ratio')
-            
-            if dp_diff is not None and str(dp_diff).lower() != 'nan':
-                metrics.append('Demographic\nParity Diff')
-                values.append(float(dp_diff))
-                colors.append('red' if abs(float(dp_diff)) > 0.1 else 'green')
-            
-            if dp_ratio is not None and str(dp_ratio).lower() != 'nan':
-                metrics.append('Demographic\nParity Ratio')
-                values.append(float(dp_ratio))
-                colors.append('red' if abs(float(dp_ratio) - 1) > 0.2 else 'green')
-            
-            if eo_ratio is not None and str(eo_ratio).lower() != 'nan':
-                metrics.append('Equalized\nOdds Ratio')
-                values.append(float(eo_ratio))
-                colors.append('red' if abs(float(eo_ratio) - 1) > 0.2 else 'green')
-            
-            if metrics:
-                bars = ax.bar(metrics, values, color=colors, alpha=0.7)
-                ax.set_ylabel('Metric Value')
-                ax.set_title('Fairness Metrics Assessment')
-                
-                # Add ideal reference lines
-                if 'Demographic\nParity Diff' in metrics:
-                    ax.axhline(y=0, color='blue', linestyle='--', alpha=0.5, label='Ideal (0)')
-                if any('Ratio' in m for m in metrics):
-                    ax.axhline(y=1, color='orange', linestyle='--', alpha=0.5, label='Ideal (1)')
-                
-                ax.legend()
-                
-                # Add value labels
-                for bar, value in zip(bars, values):
-                    height = bar.get_height()
-                    ax.text(bar.get_x() + bar.get_width()/2., height + 0.01,
-                           f'{value:.3f}', ha='center', va='bottom')
-            else:
-                ax.text(0.5, 0.5, 'No valid fairness metrics available', 
-                       transform=ax.transAxes, ha='center', va='center', fontsize=12)
-        else:
-            ax.text(0.5, 0.5, 'No fairness data available', 
-                   transform=ax.transAxes, ha='center', va='center', fontsize=12)
     
     def create_score_comparison_chart(self):
         """Create score comparison across jobs"""
